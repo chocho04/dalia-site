@@ -1171,22 +1171,16 @@ form.addEventListener('submit', async e => {
     if (ar.ok && arBody && arBody.success && arBody.id) app = arBody;
   } catch (err) { /* app unreachable — the email below still goes out */ }
 
-  // 2) Email notification. The accept/decline links go through the reservations
-  //    app when it registered the request, so tapping ПРИЕМИ in the email also
-  //    confirms it in the app (then continues to the SMS composer as before).
-  const smsAccept = `https://rtdalia.com/sms.html?p=${encodeURIComponent(d.phone)}&ok=1`;
-  const smsDeny = `https://rtdalia.com/sms.html?p=${encodeURIComponent(d.phone)}&ok=0`;
-  const acceptLink = app && app.approveUrl ? app.approveUrl : smsAccept;
-  const denyLink = app && app.declineUrl ? app.declineUrl : smsDeny;
-
   // Auto-accepted by the reservations app: tell the guest it's a done deal
   // instead of the generic "we'll call you to confirm" message.
   if (app && app.status === 'confirmed') {
     ok.innerHTML = L.ok_confirmed_html.replace('{date}', dateDisplay).replace('{time}', d.time);
   }
-  // An auto-approved reservation needs no action from staff: the email leads
-  // with a loud ✅ status (subject + first row) and carries no accept/decline
-  // links. Pending (or app-unreachable) requests keep the links.
+  // 2) Email notification. Normally the reservations app has already sent it
+  //    (app.notified), with the links that accept or decline: those never come
+  //    to the guest's browser. Otherwise this page sends a plain one: a pending
+  //    request is then decided in the app, and one the app never got has links
+  //    that only write the SMS.
   const autoApproved = app && app.status === 'confirmed';
   const emailFields = autoApproved
     ? {
@@ -1212,12 +1206,16 @@ form.addEventListener('submit', async e => {
         'Гости': d.guests,
         'Зала': d.hall,
         'Телефон': d.phone,
-        'ПРИЕМИ (докосни от телефона)': acceptLink,
-        'ОТКАЖИ (докосни от телефона)': denyLink
+        ...(app
+          ? { 'Приемете или откажете в приложението': 'https://reservations.rtdalia.com/' }
+          : {
+              'ПРИЕМИ (докосни от телефона)': `https://rtdalia.com/sms.html?p=${encodeURIComponent(d.phone)}&ok=1`,
+              'ОТКАЖИ (докосни от телефона)': `https://rtdalia.com/sms.html?p=${encodeURIComponent(d.phone)}&ok=0`
+            })
       };
 
-  let emailOk = false;
-  try {
+  let emailOk = !!(app && app.notified);
+  if (!emailOk) try {
     const r = await fetch('https://formsubmit.co/ajax/chochosan044@gmail.com', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
